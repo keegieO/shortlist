@@ -196,10 +196,13 @@ function showHome(editId) {
   const title = el('input', { id: 'title', placeholder: 'Homes in Greenwood', maxLength: 100, value: list.title, oninput: e => { list.title = e.target.value; save(); } });
   const from = el('input', { id: 'from', maxLength: 40, value: list.from, oninput: e => { list.from = e.target.value; store.set('name', e.target.value); save(); } });
   const box = el('textarea', { id: 'links', placeholder: 'Paste links, or type options one per line' });
+  const live = el('p', { className: 'live', role: 'status', hidden: true });
+  const showLive = (t, ok) => { const u = `${HOME}#${Mail.codeFor(myKey(), list.id)}`; live.hidden = false; live.replaceChildren(t, ok ? ' ' : '', ok ? el('a', { href: u, target: '_blank', rel: 'noopener' }, u.replace('https://', '')) : ''); };
   const empty = el('p', { className: 'lead' }, 'Your links show up here once you add them.'), items = el('div'), acts = el('div', { className: 'row' });
   const out = () => SL.clean({ ...list, key: Mail.pub(myKey()) });
   // Once a list is sent, changes go to the same link.
   const upload = async () => { const text = await SL.encodeList(out()), last = store.get('up:' + list.id, { at: 0 }); if (last.text === text) return true; const r = await Mail.publish(myKey(), list.id, text, last.at).catch(() => ({ ok: 0 })); if (r.ok) store.set('up:' + list.id, { at: r.at, text }); return r.ok > 0; };
+  if (store.get('sent:' + list.id) && store.get('up:' + list.id)) showLive('Live at', true);
   const paint = () => {
     items.replaceChildren(...list.items.map((i, n) => el('div', { className: 'item' },
       el('input', { value: i.name, ariaLabel: `Name for link ${n + 1}`, maxLength: 140, oninput: e => { i.name = e.target.value; save(); } }),
@@ -216,7 +219,8 @@ function showHome(editId) {
     el('button', { className: 'main', onclick: () => {
       // The link is ready right away; the list goes online at the same time.
       send(`${out().title}: ${HOME}#${Mail.codeFor(myKey(), list.id)}`, 'Copied. Paste it to whoever needs to pick.');
-      store.set('sent:' + list.id, 1); upload().then(ok => ok || toast("That didn't go online. Check your internet and hit Send again"));
+      store.set('sent:' + list.id, 1); showLive('Putting it online…');
+      upload().then(ok => showLive(ok ? 'Live at' : "That didn't go online. Check your internet and hit Send again.", ok));
     } }, 'Send as a page'),
     el('button', { onclick: () => copy(SL.asText(out()), 'Copied the whole list') }, 'Copy names and links'),
     el('button', { onclick: () => copy(SL.asLinks(out()), `Copied ${count(list.items.length, 'link')}`) }, 'Copy links only'),
@@ -226,7 +230,7 @@ function showHome(editId) {
     el('p', { className: 'lead' }, 'Put your links in one list and send it. They tap yes, maybe or no and send it back. Nobody signs up for anything.'),
     el('div', { className: 'two' },
       el('section', { className: 'glass' }, el('label', {}, 'What are they picking?', title), el('label', {}, 'Your name', from), el('label', {}, 'Links or ideas', box), el('button', { onclick: add, className: 'main' }, 'Add')),
-      el('section', {}, el('h2', {}, 'Your list'), empty, items, acts)),
+      el('section', {}, el('h2', {}, 'Your list'), empty, items, acts, live)),
     others.length ? el('section', {}, el('h2', {}, 'Saved lists'), others.map(l => el('div', { className: 'item' }, el('b', {}, `${l.title || 'My list'} (${l.items.length})`), el('button', { onclick: () => showHome(l.id) }, 'Open')))) : '',
     el('p', { className: 'hint' }, 'Lists are kept in this browser. When you send one, a locked copy goes online that only opens with your link. Change the list and the same link updates.'));
   paint();

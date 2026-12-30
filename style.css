@@ -102,3 +102,4 @@ td b{background:var(--yes);font-weight:500;padding:4px 11px;border-radius:99px;m
 .btn{display:inline-flex;align-items:center;min-height:48px;padding:0 22px;border-radius:99px;border:1px solid var(--edge);background:rgba(255,255,255,.75);font-weight:500;text-decoration:none}.btn:hover{background:#fff}
 .maps{margin-top:18px}h2.top{margin-top:0}
 details{margin-top:40px}summary{cursor:pointer;color:var(--soft);min-height:44px;line-height:44px}
+.live{margin-top:14px;overflow-wrap:anywhere}
