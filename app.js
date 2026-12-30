@@ -33,7 +33,7 @@ const brand = () => el('a', { className: 'brand', href: HOME }, el('img', { src:
 const count = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 function picture(i) {
-  const label = () => el('span', {}, SL.siteOf(i.url).name);
+  const label = () => el('span', {}, SL.isTyped(i) ? i.name : SL.siteOf(i.url).name);
   const a = el('a', { className: 'pic', href: i.url, target: '_blank', rel: 'noopener noreferrer', ariaLabel: `Open ${i.name}` });
   a.append(i.img ? el('img', { src: i.img, alt: '', loading: 'lazy', onerror: e => e.target.replaceWith(label()) }) : label());
   return a;

@@ -143,6 +143,7 @@
     for (const e of o.p.slice(0, MAX_ITEMS)) { if (!Array.isArray(e)) continue; const k = String(e[0]).slice(0, 20); if (['y', 'm', 'n'].includes(e[1])) r.votes[k] = e[1]; if (typeof e[2] === 'string' && e[2]) r.notes[k] = e[2].slice(0, 300); }
     return r;
   }
+  const isTyped = i => i.url.startsWith('https://www.google.com/search?q=');
   const isPlace = i => /^\d.*\b[A-Z]{2} \d{5}$/.test(i.name);
   const mapLink = items => 'https://www.google.com/maps/' + (items.length > 1 ? 'dir/' + items.slice(0, 10).map(i => encodeURIComponent(i.name)).join('/') : 'search/?api=1&query=' + encodeURIComponent(items[0].name));
 
@@ -197,5 +198,5 @@
   const asLinks = l => l.items.map(i => i.url).join('\n');
   const newId = () => b64(crypto.getRandomValues(new Uint8Array(8)));
 
-  root.SL = { FACTS, MAX_ITEMS, safeUrl, cleanUrl, siteOf, nameFromUrl, num, readPage, toItem, findUrls, clean, encodeList, decodeList, encodeReply, decodeReply, encodeText, decodeText, smsLink, phone, fromText, mark, packVotes, readVotes, isPlace, mapLink, facts, asText, asLinks, newId };
+  root.SL = { FACTS, MAX_ITEMS, safeUrl, cleanUrl, siteOf, nameFromUrl, num, readPage, toItem, findUrls, clean, encodeList, decodeList, encodeReply, decodeReply, encodeText, decodeText, smsLink, phone, fromText, mark, packVotes, readVotes, isTyped, isPlace, mapLink, facts, asText, asLinks, newId };
 })(globalThis);
