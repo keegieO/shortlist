@@ -135,13 +135,22 @@
   }
   // A short stand-in for an address, so answers stay small.
   function mark(u) { let a = 0xdeadbeef, b = 0x41c6ce57; for (const c of u) { const k = c.codePointAt(0); a = Math.imul(a ^ k, 2654435761); b = Math.imul(b ^ k, 1597334677); } return (a >>> 0).toString(36) + (b >>> 0).toString(36); }
-  const packVotes = (l, r) => ({ l: l.id, u: r.voter, n: r.name, p: l.items.filter(i => r.votes[i.url] || r.notes[i.url]).map(i => [mark(i.url), r.votes[i.url] || '', (r.notes[i.url] || '').slice(0, 300)]) });
-  // Returns { voter, name, votes, notes } keyed by the marks above, or null if it isn't shaped right.
-  function readVotes(o) {
-    if (!o || typeof o.u !== 'string' || !o.u || !Array.isArray(o.p)) return null;
-    const r = { voter: o.u.slice(0, 40), name: String(o.n || 'Someone').slice(0, 40), votes: {}, notes: {} };
-    for (const e of o.p.slice(0, MAX_ITEMS)) { if (!Array.isArray(e)) continue; const k = String(e[0]).slice(0, 20); if (['y', 'm', 'n'].includes(e[1])) r.votes[k] = e[1]; if (typeof e[2] === 'string' && e[2]) r.notes[k] = e[2].slice(0, 300); }
-    return r;
+  // One person's picks, notes and links they added, as they travel.
+  const packPerson = m => ({ n: m.name || '', v: m.votes, t: m.notes, a: m.adds.map(row) });
+  function readPerson(o) {
+    const m = { name: String(o?.n || 'Guest').slice(0, 40), votes: {}, notes: {}, adds: [] };
+    for (const [k, v] of Object.entries(o?.v || {}).slice(0, 300)) if (['y', 'm', 'n'].includes(v)) m.votes[k.slice(0, 20)] = v;
+    for (const [k, v] of Object.entries(o?.t || {}).slice(0, 300)) if (typeof v === 'string' && v.trim()) m.notes[k.slice(0, 20)] = v.slice(0, 300);
+    m.adds = clean({ items: (Array.isArray(o?.a) ? o.a : []).filter(Array.isArray).map(unrow) }).items.slice(0, 30);
+    return m;
+  }
+  // Everything on the page: the owner's links, then what other people added that the owner hasn't taken off.
+  function everything(list, people) {
+    const seen = new Set(), hide = new Set(list.hide || []), out = [];
+    const put = i => { const k = mark(i.url); if (!seen.has(k)) { seen.add(k); out.push(i); } };
+    list.items.forEach(put);
+    for (const m of people) for (const i of m.adds) if (!hide.has(mark(i.url))) put({ ...i, by: m.name });
+    return out;
   }
   const isTyped = i => i.url.startsWith('https://www.google.com/search?q=');
   const isPlace = i => /^\d.*\b[A-Z]{2} \d{5}$/.test(i.name);
@@ -150,7 +159,7 @@
   function clean(l) {
     const s = (v, n) => typeof v === 'string' || typeof v === 'number' ? String(v).slice(0, n) : '';
     return {
-      id: s(l.id, 40), title: s(l.title, 100) || 'My list', from: s(l.from, 40), key: /^[\w-]{43}$/.test(l.key || '') ? l.key : '',
+      id: s(l.id, 40), title: s(l.title, 100) || 'My list', from: s(l.from, 40), hide: (Array.isArray(l.hide) ? l.hide : []).filter(h => typeof h === 'string').slice(-200), gone: !!l.gone,
       items: (Array.isArray(l.items) ? l.items : []).slice(0, MAX_ITEMS).map(i => {
         const o = {}; for (const k of KEYS) { const v = s(i?.[k], k === 'url' ? 2000 : k === 'note' ? 300 : k === 'img' ? 400 : 140); if (v) o[k] = v; }
         o.url = safeUrl(o.url); if (o.img && !safeUrl(o.img).startsWith('https:')) delete o.img;
@@ -169,27 +178,14 @@
   const pack = async o => b64(await drain(new Blob([JSON.stringify(o)]).stream().pipeThrough(new CompressionStream('deflate-raw')), 1e6));
   const unpack = async s => JSON.parse(new TextDecoder().decode(await drain(new Blob([unb64(s)]).stream().pipeThrough(new DecompressionStream('deflate-raw')), 1e6)));
 
-  const squash = l => [l.id, l.title, l.from || '', l.items.map(i => { const a = KEYS.map(k => i[k] || 0); while (a.at(-1) === 0) a.pop(); return a; }), l.key || 0];
-  const expand = a => clean({ id: a[0], title: a[1], from: a[2], key: a[4], items: (a[3] || []).map(r => Object.fromEntries(KEYS.map((k, i) => [k, r[i] || '']))) });
+  const row = i => { const a = KEYS.map(k => i[k] || 0); while (a.at(-1) === 0) a.pop(); return a; };
+  const unrow = r => Object.fromEntries(KEYS.map((k, i) => [k, r[i] || '']));
+  const squash = l => [l.id, l.title, l.from || '', l.items.map(row), 0, l.hide, l.gone ? 1 : 0];
+  const expand = a => clean({ id: a[0], title: a[1], from: a[2], items: (a[3] || []).map(unrow), hide: a[5], gone: a[6] });
 
   const encodeList = l => pack(squash(clean(l)));
   const decodeList = async s => expand(await unpack(s));
-  // votes: { index: 'y' | 'm' | 'n' }, notes: { index: text }
-  const encodeReply = (l, r) => pack([squash({ ...l, items: l.items.map(({ note, ...i }) => i) }), r.voter, r.name, l.items.map((_, i) => r.votes[i] || 0), l.items.map((_, i) => r.notes[i] || 0)]);
-  async function decodeReply(s) {
-    const a = await unpack(s), list = expand(a[0]), votes = {}, notes = {};
-    a[0][3].slice(0, MAX_ITEMS).forEach((row, i) => {
-      const u = safeUrl(row[0]); if (!u) return;
-      if (['y', 'm', 'n'].includes(a[3]?.[i])) votes[u] = a[3][i];
-      if (typeof a[4]?.[i] === 'string') notes[u] = a[4][i].slice(0, 300);
-    });
-    return { list, reply: { voter: String(a[1]).slice(0, 40), name: String(a[2] || 'Someone').slice(0, 40), votes, notes } };
-  }
-
-  // A list plus who it's going to. Only used in the code your own phone scans, never in what people receive.
   const phone = s => { const t = String(s).trim(), n = t.replace(/\D/g, ''); return n.length < 7 || n.length > 15 || /[a-z]/i.test(t) ? '' : (t.startsWith('+') ? '+' : '') + n; };
-  const encodeText = (l, to) => pack([squash(clean(l)), to]);
-  async function decodeText(s) { const a = await unpack(s); return { list: expand(a[0]), to: (Array.isArray(a[1]) ? a[1] : []).map(phone).filter(Boolean).slice(0, 20) }; }
   // iPhones and Androids want this written differently, mostly when it's going to more than one person.
   const smsLink = (to, body, ios) => { const b = encodeURIComponent(body); return ios ? (to.length > 1 ? `sms:/open?addresses=${to.join(',')}&body=${b}` : `sms:${to[0] || ''}&body=${b}`) : `sms:${to.join(',')}?body=${b}`; };
 
@@ -198,5 +194,5 @@
   const asLinks = l => l.items.map(i => i.url).join('\n');
   const newId = () => b64(crypto.getRandomValues(new Uint8Array(8)));
 
-  root.SL = { FACTS, MAX_ITEMS, safeUrl, cleanUrl, siteOf, nameFromUrl, num, readPage, toItem, findUrls, clean, encodeList, decodeList, encodeReply, decodeReply, encodeText, decodeText, smsLink, phone, fromText, mark, packVotes, readVotes, isTyped, isPlace, mapLink, facts, asText, asLinks, newId };
+  root.SL = { FACTS, MAX_ITEMS, safeUrl, cleanUrl, siteOf, nameFromUrl, num, readPage, toItem, findUrls, clean, encodeList, decodeList, smsLink, phone, fromText, mark, packPerson, readPerson, everything, isTyped, isPlace, mapLink, facts, asText, asLinks, newId };
 })(globalThis);

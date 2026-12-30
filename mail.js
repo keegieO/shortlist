@@ -2440,10 +2440,6 @@
   var relays = () => globalThis.SHORTLIST_RELAYS || RELAYS;
   var newKey = () => bytesToHex(schnorr.utils.randomPrivateKey());
   var pub = (priv) => b64(schnorr.getPublicKey(priv));
-  async function boxKey(priv, otherHex) {
-    const x = secp256k1.getSharedSecret(priv, "02" + otherHex).slice(1);
-    return crypto.subtle.importKey("raw", sha256(new Uint8Array([...utf8ToBytes("shortlist-v1"), ...x])), "AES-GCM", false, ["encrypt", "decrypt"]);
-  }
   var idOf = (e) => sha256(utf8ToBytes(JSON.stringify([0, e.pubkey, e.created_at, e.kind, e.tags, e.content])));
   function talk(url, hello, onMsg, ms) {
     return new Promise((done) => {
@@ -2475,7 +2471,7 @@
   var codeFor = (priv, listId) => b64(new Uint8Array([...sha256(utf8ToBytes(`shortlist-code:${priv}:${listId}`)).slice(0, 9), ...schnorr.getPublicKey(priv).slice(0, 6)]));
   var fromCode = (code) => {
     const b = unb64(code), secret = bytesToHex(b.slice(0, 9));
-    return { d: "shortlist-list:" + bytesToHex(sha256(utf8ToBytes("find:" + secret))).slice(0, 32), raw: sha256(utf8ToBytes("open:" + secret)), owner: bytesToHex(b.slice(9)) };
+    return { d: "shortlist-list:" + bytesToHex(sha256(utf8ToBytes("find:" + secret))).slice(0, 32), room: "shortlist-room:" + bytesToHex(sha256(utf8ToBytes("room:" + secret))).slice(0, 32), raw: sha256(utf8ToBytes("open:" + secret)), owner: bytesToHex(b.slice(9)) };
   };
   var listKey = (raw) => crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
   async function seal(key, text) {
@@ -2514,52 +2510,83 @@
     }, 7e3)), () => ok);
     return ok;
   }
-  async function send(ownerKey, myPriv, listId, data) {
-    const owner = bytesToHex(unb64(ownerKey));
-    return post(signed(myPriv, now(), [["d", "shortlist:" + listId], ["p", owner], ["expiration", String(now() + 45 * DAY)]], await seal(await boxKey(myPriv, owner), JSON.stringify(data))));
-  }
   async function publish(priv, listId, text, after = 0) {
     const c = fromCode(codeFor(priv, listId)), at = Math.max(now(), after + 1);
     return { at, ok: await post(signed(priv, at, [["d", c.d], ["expiration", String(now() + 90 * DAY)]], await seal(await listKey(c.raw), text))) };
   }
-  async function load(code) {
-    const c = fromCode(code), found = /* @__PURE__ */ new Map();
-    let hits = 0;
-    await gather(relays().map((r) => talk(r, ["REQ", "l", { kinds: [KIND], "#d": [c.d], limit: 10 }], (m) => {
-      if (m[0] === "EVENT" && m[2] && found.size < 100) {
-        found.set(m[2].id, m[2]);
-        hits++;
-      }
-      return m[0] === "EOSE" || m[0] === "CLOSED";
-    }, 7e3)), () => hits, 600);
-    for (const e of [...found.values()].sort((a, b) => b.created_at - a.created_at)) {
-      try {
-        if (e.pubkey.startsWith(c.owner) && genuine(e)) return { text: await unseal(await listKey(c.raw), e.content), owner: b64(hexToBytes(e.pubkey)) };
-      } catch {
-      }
-    }
-    return null;
+  async function say(code, priv, data, after = 0) {
+    const c = fromCode(code), at = Math.max(now(), after + 1);
+    return { at, ok: await post(signed(priv, at, [["d", c.room], ["expiration", String(now() + 90 * DAY)]], await seal(await listKey(c.raw), JSON.stringify(data)))) };
   }
-  async function fetchAll(priv, sinceDays = 45) {
-    const me = bytesToHex(schnorr.getPublicKey(priv)), found = /* @__PURE__ */ new Map();
-    let reached = 0;
-    await gather(relays().map((r) => talk(r, ["REQ", "s", { kinds: [KIND], "#p": [me], since: now() - sinceDays * DAY, limit: 300 }], (m) => {
-      if (m[0] === "EVENT" && m[2] && found.size < 1e3) found.set(m[2].id, m[2]);
-      if (m[0] === "EOSE") {
-        reached++;
-        return true;
-      }
-      return m[0] === "CLOSED";
-    }, 7e3)), () => reached);
-    const answers = [];
-    for (const e of found.values()) {
-      try {
-        if (!genuine(e)) continue;
-        answers.push({ at: Math.min(e.created_at, now()), data: JSON.parse(await unseal(await boxKey(priv, e.pubkey), e.content)) });
-      } catch {
-      }
+  function watch(codes, onChange, onStatus = () => {
+  }) {
+    const pages = /* @__PURE__ */ new Map();
+    for (const code of codes) {
+      const c = fromCode(code);
+      pages.set(c.d, { ...c, code, type: "list" });
+      pages.set(c.room, { ...c, code, type: "person" });
     }
-    return { answers: answers.sort((a, b) => a.at - b.at), reached };
+    const newest = /* @__PURE__ */ new Map(), socks = /* @__PURE__ */ new Set();
+    let stopped = false, up = 0;
+    let line = Promise.resolve();
+    async function take(e) {
+      const p = pages.get(e?.tags?.find?.((t) => t[0] === "d")?.[1]);
+      if (!p || typeof e.content !== "string" || e.content.length > 2e5) return;
+      if (p.type === "list" && !e.pubkey.startsWith(p.owner)) return;
+      const slot = p.type + p.code + (p.type === "person" ? e.pubkey : ""), old = newest.get(slot);
+      if (old && (old.at > e.created_at || old.id === e.id) || newest.size > 2e3) return;
+      if (e.created_at > now() + 900 || !genuine(e)) return;
+      const text = await unseal(await listKey(p.raw), e.content);
+      if (stopped) return;
+      newest.set(slot, { at: e.created_at, id: e.id });
+      onChange(p.type === "list" ? { code: p.code, type: "list", at: e.created_at, text, owner: b64(hexToBytes(e.pubkey)) } : { code: p.code, type: "person", at: e.created_at, who: e.pubkey, data: JSON.parse(text) });
+    }
+    function connect(url, wait) {
+      if (stopped) return;
+      let ws, open = false, again = false;
+      const retry = () => {
+        if (again) return;
+        again = true;
+        socks.delete(ws);
+        if (open) onStatus(--up);
+        if (!stopped) setTimeout(connect, wait, url, Math.min(wait * 2, 6e4));
+      };
+      try {
+        ws = new WebSocket(url);
+      } catch {
+        return retry();
+      }
+      socks.add(ws);
+      ws.onopen = () => {
+        open = true;
+        onStatus(++up);
+        ws.send(JSON.stringify(["REQ", "live", { kinds: [KIND], "#d": [...pages.keys()], limit: 500 }]));
+      };
+      ws.onmessage = (m) => {
+        try {
+          const d = JSON.parse(m.data);
+          if (d[0] === "EVENT") line = line.then(() => take(d[2])).catch(() => {
+          });
+          if (d[0] === "EOSE") wait = 2e3;
+        } catch {
+        }
+      };
+      ws.onclose = ws.onerror = retry;
+    }
+    relays().forEach((r) => connect(r, 2e3));
+    const beat = setInterval(() => socks.forEach((w) => w.readyState === 1 && w.send('["CLOSE","none"]')), 2e4);
+    return { stop() {
+      stopped = true;
+      clearInterval(beat);
+      socks.forEach((w) => {
+        try {
+          w.close();
+        } catch {
+        }
+      });
+    }, get up() {
+      return up;
+    } };
   }
-  globalThis.Mail = { newKey, pub, send, fetch: fetchAll, codeFor, publish, load };
+  globalThis.Mail = { newKey, pub, codeFor, publish, say, watch };
 })();

@@ -103,3 +103,15 @@ td b{background:var(--yes);font-weight:500;padding:4px 11px;border-radius:99px;m
 .maps{margin-top:18px}h2.top{margin-top:0}
 details{margin-top:40px}summary{cursor:pointer;color:var(--soft);min-height:44px;line-height:44px}
 .live{margin-top:14px;overflow-wrap:anywhere}
+input.h1{font-size:clamp(38px,7vw,60px);line-height:1.1;font-weight:500;letter-spacing:-.045em;border-color:transparent;background:none;padding:0;border-radius:14px;margin-bottom:6px;min-height:0}input.h1:hover,input.h1:focus{background:rgba(255,255,255,.5)}
+.adder{display:flex;gap:8px;margin-top:18px}.adder input{flex:1}
+.front{text-align:right}
+.off{align-self:flex-start;min-height:40px;padding:0 14px;border-color:transparent;background:none;color:var(--soft);font-size:15px}
+.in .who{margin:4px 0 8px}
+.bar>div{align-items:center}.dot{margin-right:auto;color:#fff;display:flex;align-items:center;gap:9px}.dot::before{content:"";width:10px;height:10px;border-radius:50%;background:#ffc663}.dot.on::before{background:#74e66c}
+.go-to{text-decoration:none;padding:16px 12px;grid-template-columns:1fr}.go-to:hover{background:#fff}.go-to small{padding:0 12px}
+form.glass button{margin-top:0}
+.stack .btn{justify-content:center}
+@media(max-width:520px){.bar input{flex:1 1 90px}.bar button{padding:0 16px}.dot{font-size:14px}}
+.prog b{white-space:nowrap}
+@media(max-width:620px){.prog{grid-template-columns:1fr;gap:10px}.front{text-align:left}.track{height:30px}main h1,input.h1{font-size:36px}.lead{font-size:16px}}
