@@ -5,9 +5,11 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' https: data:; base-uri 'none'; form-action 'none'">
-<meta property="og:title" content="Shortlist">
-<meta property="og:description" content="Someone sent you some options. Tap yes, maybe or no on each one.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' https: data:; connect-src wss://relay.damus.io wss://nos.lol wss://relay.primal.net wss://offchain.pub; base-uri 'none'; form-action 'none'">
+<meta property="og:title" content="You've got some options to pick from">
+<meta property="og:image" content="https://keegieo.github.io/shortlist/preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta property="og:description" content="Tap yes, maybe or no on each one. No sign up.">
 <title>Shortlist</title>
 <link rel="icon" href="icon.png">
 <link rel="stylesheet" href="style.css">
@@ -16,6 +18,7 @@
 <main id="app"></main>
 <div id="toast" role="status" aria-live="polite"></div>
 <script src="core.js"></script>
+<script src="mail.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
